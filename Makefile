@@ -1,7 +1,7 @@
 R ?= R
 RSCRIPT ?= Rscript
 
-.PHONY: document install test build check quack logo readme site docs benchmark
+.PHONY: document install test build check quack logo readme site docs benchmark contention
 
 document:
 	$(RSCRIPT) --vanilla -e 'roxygen2::roxygenise()'
@@ -40,3 +40,10 @@ BENCHMARK_TRANSPORT ?= quack
 benchmark: install
 	mkdir -p artifacts/benchmarks
 	R_LIBS="$(CURDIR)/artifacts/library$${R_LIBS:+:$$R_LIBS}" $(RSCRIPT) --vanilla tools/benchmark.R $(BENCHMARK_TRANSPORT) artifacts/benchmarks/$(BENCHMARK_TRANSPORT).csv
+
+# Claim contention against worker count. CONTENTION_WORKERS caps the sweep.
+CONTENTION_WORKERS ?= 64
+CONTENTION_TASKS ?= 40
+contention: install
+	mkdir -p artifacts/contention
+	R_LIBS="$(CURDIR)/artifacts/library$${R_LIBS:+:$$R_LIBS}" $(RSCRIPT) --vanilla tools/contention.R artifacts/contention/sweep.csv $(CONTENTION_WORKERS) $(CONTENTION_TASKS)

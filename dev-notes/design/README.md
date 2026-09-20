@@ -32,6 +32,8 @@ happens to sit inside the database.
 The thesis is not durability — Resonate sells that already. It is that for
 data-parallel analytics, work state and data belong in the same engine, which
 buys **exactly-once for in-database effects** and lets a call's input be a query
-rather than a payload. The cost is a ceiling set by claim contention, which is
-currently **unmeasured** — see the scaling section of `03-positioning.md` before
-quoting any figure.
+rather than a payload. The measured cost is about **65 claims/second** through
+one Quack server, reached at 4 workers and flat to 64; past 8 workers, workers
+begin dying on an exhausted conflict-retry budget, though no task is lost. See
+the scaling section of `03-positioning.md` — and never quote a worker count
+without a task duration.

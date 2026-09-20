@@ -119,18 +119,71 @@ benchmark's inserts contend for a table; ours contend for a row, which under
 optimistic concurrency means genuine write-write conflicts, aborts and retries.
 
 So the governing question is: **at how many workers does conflict-retry on the
-claim statement begin to dominate?** Nobody has measured it — not DuckDB, not
-ducknng, not us.
+claim statement begin to dominate?** Measured with `tools/contention.R`, where
+the handler returns immediately so that a claim and a completion are the entire
+workload — the worst case, and the one that isolates the claim path.
 
-`tools/benchmark.R` already sweeps workers at 2, 4 and 8 and records
-`conflict_retries` per run. Extending that sweep past 8 and reporting retries
-per successful claim would settle the ceiling with our own numbers. Until that
-is run, no figure belongs in the README.
+20-core i5-13500, R 4.6.0, duckdb R 1.5.5 / engine v1.5.5, workers as separate
+processes over Quack, 40 tasks per worker:
 
-What can be said without measuring: DuckDB is optimistically concurrent with no
-`SKIP LOCKED`, so contention costs retries rather than queueing; it is one file
-on one machine unless served remotely; and at a scale where effects live mostly
-in external systems, Resonate is the right answer and this design is not.
+| workers | claims/s | retries/task | worker exits | tasks lost |
+|--------:|---------:|-------------:|-------------:|-----------:|
+| 1 | 14.4 | 0.00 | 0 | 0 |
+| 2 | 39.3 | 0.14 | 0 | 0 |
+| 4 | 61.5 | 0.59 | 0 | 0 |
+| 8 | 65.1 | 1.03 | 0 | 0 |
+| 12 | 58.8 | 0.84 | 6 | 0 |
+| 16 | 70.0 | 1.31 | 6 | 0 |
+| 24 | 63.4 | 1.05 | 16 | 0 |
+| 32 | 74.0 | 0.86 | 25 | 0 |
+| 48 | 63.8 | 0.75 | 42 | 0 |
+| 64 | 62.0 | 0.48 | 60 | 0 |
+
+Four findings, none of which was the one predicted.
+
+**Throughput saturates at 4 workers and never improves.** Roughly 65 claims per
+second, flat from 4 workers to 64 — a sixteenfold increase in workers buying
+nothing. Claim rate, not worker count, is the resource.
+
+**Workers die from 8 upward, and the rate scales with the fleet.** At 64
+workers, 60 of 64 died and the surviving 4 completed all 2,560 tasks. The cause
+is recorded rather than guessed: the outermost condition is
+`canard_conflict / canard_storage_error / canard_error` wrapping DuckDB's
+`Conflict on tuple deletion!`. The package classifies the conflict correctly and
+retries it; the default `conflict_retries = 8L` with backoff capped at 0.5 s is
+simply not enough budget past about 8 concurrent claimers.
+
+**No task was ever lost.** `completed == tasks` in all ten runs. The system
+degrades by shedding workers, not by dropping work — the lease and fencing layer
+behaving as designed under conditions it was never measured against.
+
+**The floor is not durability.** A single in-process worker runs 45.2 claims/s
+against an in-memory database and 39.1 against a file — 22.1 versus 25.6 ms per
+task. Only 14% of the per-task cost is persistence; the rest is the statement
+path itself. Quack adds roughly 44 ms per task for a single worker (14.4/s), and
+recovers it through concurrency, reaching the same ~65/s plateau.
+
+### What the numbers actually license us to say
+
+About **65 claims per second through one Quack server**, reached at 4 workers.
+Worker count is derivative: a fleet of N workers is sustainable when
+`N / task_duration` stays under that rate. Minute-long tasks make thousands of
+workers unremarkable; 100 ms tasks exhaust it at six. Quoting a worker count
+without a task duration is meaningless, which is why the earlier "tens of
+workers" was not merely unmeasured but the wrong shape of claim.
+
+### The defect this exposes
+
+The retry budget is a workaround, not a fix, and raising it only moves the
+cliff. Every worker contending for the same row is the actual problem, and the
+structural answers are to claim a batch per round trip, or to partition the
+queue so workers do not collide by construction. This belongs in the redesign
+rather than in a tuning constant.
+
+What still holds without measurement: DuckDB is optimistically concurrent with
+no `SKIP LOCKED`, so contention costs retries rather than queueing; it is one
+file on one machine unless served remotely; and where effects live mostly in
+external systems, Resonate is the right answer and this design is not.
 
 ## The resulting position
 
