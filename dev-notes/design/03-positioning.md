@@ -95,20 +95,48 @@ REST API structurally cannot do that.
   no binary, no port, no certificate, no operations. That is the line between a
   package and a platform.
 
-## Where this design is simply wrong
+## The scaling ceiling, and what is actually known about it
 
-Tens of workers, not thousands. DuckDB is optimistically concurrent and
-single-writer-per-file, there is no `SKIP LOCKED`, and it is an OLAP engine
-performing row-level updates. One machine, unless served remotely — which
-reintroduces the network the design just avoided.
+An earlier draft of this note asserted "tens of workers, not thousands". That
+figure was invented. Replacing it with what is measured, because three
+different numbers get conflated here and only one of them governs us.
 
-At thousands of workers with effects in external systems, Resonate is correct
-and this design is not. Do not argue otherwise in documentation.
+**Bulk append is not a bottleneck.** `~/ducknng/bench/rpc_bulk_compare.md`
+writes 100,000 rows per operation in roughly 1 ms of in-worker time — 80–100M
+rows/second over `ipc` and `tcp`. Reads reach 8.5M rows/second. Whatever limits
+this design, it is not write throughput.
+
+**Independent transaction rate is far lower.** The Quack announcement measures
+single-row `INSERT` transactions at roughly 5,500/second, and states that
+scaling plateaus beyond 8 parallel threads — a DuckDB limitation they name and
+intend to fix. That is 20,000× below the bulk figure, on the same engine, and
+the difference is entirely transactions versus rows.
+
+**Our workload is neither, and is harder than both.** Claim, heartbeat,
+checkpoint and completion are single-row `UPDATE`s, one transaction each, and
+the claim path has several workers racing for *the same row*. The Quack
+benchmark's inserts contend for a table; ours contend for a row, which under
+optimistic concurrency means genuine write-write conflicts, aborts and retries.
+
+So the governing question is: **at how many workers does conflict-retry on the
+claim statement begin to dominate?** Nobody has measured it — not DuckDB, not
+ducknng, not us.
+
+`tools/benchmark.R` already sweeps workers at 2, 4 and 8 and records
+`conflict_retries` per run. Extending that sweep past 8 and reporting retries
+per successful claim would settle the ceiling with our own numbers. Until that
+is run, no figure belongs in the README.
+
+What can be said without measuring: DuckDB is optimistically concurrent with no
+`SKIP LOCKED`, so contention costs retries rather than queueing; it is one file
+on one machine unless served remotely; and at a scale where effects live mostly
+in external systems, Resonate is the right answer and this design is not.
 
 ## The resulting position
 
 **The coordination plane belongs beside the data when the work is data-parallel
-analytics on a fleet of tens.**
+analytics and the fleet fits within the claim-contention ceiling** — a ceiling
+that is currently unmeasured, see above.
 
 The cheap alternative is real and should stay on the table: `resonate serve`
 against Postgres plus an R SDK speaking their HTTP API is a fraction of the work

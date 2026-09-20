@@ -55,8 +55,10 @@ fundamentally cannot do for itself:
    the service runs the claim statement, finds nothing, and parks the request on
    an NNG `rep` aio context until a publish or the timeout. This collapses poll
    traffic to zero while the store stays authoritative, and it is the single
-   thing an R process cannot do for itself.
-4. **Remote SQL for off-host workers,** replacing Quack.
+   thing an R process cannot do for itself. Quack cannot do it either — it is
+   strictly client-driven request-response.
+4. **Remote SQL for off-host workers.** This one Quack already does well; see
+   the correction below before assuming ducknng should replace it.
 
 All four are reachable on the stable C API.
 
@@ -135,20 +137,37 @@ Not the model — the coordinator's lifecycle and the ergonomics:
 
 ## ducknng versus Quack for remote access
 
-Quack's token grants arbitrary SQL, so it is a trusted-worker perimeter rather
-than isolation: every worker can read every task, and `allow_unsigned_extensions`
-on a served database lets any token holder load native code.
+**Correction, 2026-09-20.** An earlier draft claimed Quack lacks an
+authorization layer. That is wrong. Quack's *default* authorization permits
+everything, but both the authentication and authorization callbacks are
+overridable by user-supplied code, and the authorization callback sees each
+query a client attempts along with the authenticating token — the callbacks may
+even be plain SQL macros. For CanardAbsurd that means a token can be restricted
+to exactly our statement set, in Quack, today. The trusted-worker concern is a
+matter of *configuring* Quack, not a missing capability.
 
-ducknng has the layer Quack lacks — mTLS with exact peer-identity allowlists,
-IP/CIDR allowlists, per-service and per-principal limits, and an optional SQL
-authorizer at the request boundary — plus parameterized RPC
-(`ducknng_run_rpc_params`, `ducknng_query_rpc_params`), which matches our shape
-exactly since every operation is one parameterized statement. It also drops the
-httpfs dependency.
+Nor does ducknng win on throughput. Its own benchmark
+(`~/ducknng/bench/rpc_bulk_compare.md`) puts its HTTP Arrow path at 1.12–1.33×
+*slower* than Quack's native HTTP path, and only its `quack_batch` mode ahead at
+0.77–0.94×. Quack moves 60M rows in under 5 seconds and beats Arrow Flight SQL
+at bulk and PostgreSQL at small writes up to 8 threads.
 
-Against that, Quack is maintained under the DuckDB org. Note that the
-"unsigned extension" objection does **not** apply: ducknng is already a
-community extension, and we already ship `canard_coordinator` unsigned.
+So the honest remaining case for ducknng is narrow, and is the same three items
+that were always the point:
+
+- **A background thread in the database-owning process.** Quack has no
+  equivalent; this is the coordinator's whole reason to exist.
+- **Long-poll claim and pub/sub wake-up.** Quack is strictly request-response,
+  client-driven. It cannot hold a claim open or push a settle notification.
+- **mTLS with exact peer identity and per-principal limits**, where Quack
+  expects a reverse proxy to terminate TLS.
+
+Parameterized RPC (`ducknng_run_rpc_params`) matching our one-statement shape,
+and dropping the httpfs dependency, are conveniences rather than arguments.
+
+Note that the "unsigned extension" objection applies to neither: ducknng is
+already a community extension, and we ship `canard_coordinator` unsigned
+ourselves.
 
 ## Overlap to resolve: `~/ducknng/examples/durable_workflows/`
 
