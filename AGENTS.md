@@ -2,6 +2,8 @@
 
 CanardAbsurd ships a DuckDB workflow state machine and a thin R client. Quack owns remote SQL transport. R handlers execute in worker processes.
 
+`ARCHITECTURE.md` describes what exists. `dev-notes/design/` records why, and is the authority on design questions: the six substrate facts every structural choice is derived from, the coordination/execution split that forbids calling R from a native thread, and the co-location thesis that makes exactly-once for in-database effects the point of the package. Read those before proposing a model change, and update them when one lands — each note carries a status line saying whether it describes shipped behaviour or a proposal, and that marking must stay accurate.
+
 ## Authorities
 
 - `inst/sql/`: state transitions and schema. Every task transition is a single server-side SQL statement.
@@ -11,6 +13,7 @@ CanardAbsurd ships a DuckDB workflow state machine and a thin R client. Quack ow
 - `README.Rmd` is evaluated into `README.md`; litedown renders that Markdown as the site landing page. Do not edit the generated README.
 - `vignettes/*.Rmd` are evaluated offline package guides. `vignettes/articles/*.Rmd` are evaluated Quack-dependent site articles. All R chunks execute; no disabled demonstrations or invented results.
 - `_pkgdown.yml` owns the API/reference site; `tools/build-site.R` composes pkgdown and the litedown landing page.
+- `ARCHITECTURE.md` and `dev-notes/design/*.md` are hand-written and excluded from the build. They are the exception to the rule that Markdown is generated.
 
 ## Invariants
 

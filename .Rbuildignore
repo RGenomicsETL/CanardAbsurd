@@ -17,3 +17,5 @@
 ^cran-comments\.md$
 ^.*\.Rcheck$
 ^CanardAbsurd_.*\.tar\.gz$
+^dev-notes$
+^ARCHITECTURE\.md$
