@@ -9,6 +9,13 @@ experimental](https://img.shields.io/badge/lifecycle-experimental-orange.svg)](h
 [![Documentation](https://github.com/RGenomicsETL/CanardAbsurd/actions/workflows/pkgdown.yaml/badge.svg)](https://github.com/RGenomicsETL/CanardAbsurd/actions/workflows/pkgdown.yaml)
 [![R-universe](https://rgenomicsetl.r-universe.dev/badges/CanardAbsurd)](https://rgenomicsetl.r-universe.dev/CanardAbsurd)
 
+> **This repository is archived.** Durable execution for R now lives in
+> [tarshare](https://github.com/RGenomicsETL/tarshare): a call claimed by a
+> worker, steps recorded once and replayed on resume, and a task queue, served
+> by DuckDB over [ducknng](https://github.com/RGenomicsETL/ducknng). Use
+> `tarshare_step()`, `tarshare_spawn()`, `tarshare_worker()` and
+> `tarshare_await()` in place of the `ca_*` functions.
+
 CanardAbsurd runs expensive R work that must outlive the request that
 started it. Submit a task, let any worker pick it up, and if that worker
 dies, the next one resumes from the last saved step instead of starting
